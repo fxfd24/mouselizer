@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Mouse Control Panel</title>
+    <style>
+        body { font-family: sans-serif; text-align: center; background: #1a1a1a; color: #eee; padding: 50px; }
+        .box { background: #2a2a2a; border-radius: 20px; padding: 40px; display: inline-block; border: 1px solid #444; }
+        input { padding: 10px; border-radius: 5px; border: none; width: 200px; margin-bottom: 20px; font-size: 16px; }
+        button { padding: 15px 30px; border: none; border-radius: 8px; font-size: 18px; cursor: pointer; margin: 10px; }
+        #startBtn { background: #27ae60; color: white; }
+        #stopBtn { background: #c0392b; color: white; display: none; }
+        .slider-label { margin-top: 20px; display: block; }
+        #gainRange { width: 300px; }
+    </style>
+</head>
+<body>
+    <div class="box">
+        <h2>🐁 Управление записью песчанок</h2>
+        IP адрес ESP32: <br>
+        <input type="text" id="ipAddr" value="192.168.3.165"><br>
+        
+        <label class="slider-label">Чувствительность: <span id="gainVal">5</span>x</label>
+        <input type="range" id="gainRange" min="1" max="50" value="5">
+        
+        <br>
+        <button id="startBtn">▶ Начать запись и прослушку</button>
+        <button id="stopBtn">⏹ Остановить и сохранить</button>
+        <p id="status" style="color: #f1c40f;">Ожидание...</p>
+    </div>
+
+    <script>
+        let audioCtx, gainNode, mediaRecorder, chunks = [], audio;
+        
+        const ipInput = document.getElementById('ipAddr');
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const status = document.getElementById('status');
+        const gainRange = document.getElementById('gainRange');
+        const gainVal = document.getElementById('gainVal');
+
+        gainRange.oninput = () => {
+            gainVal.innerText = gainRange.value;
+            if (gainNode) gainNode.gain.value = gainRange.value;
+        };
+
+        startBtn.onclick = async () => {
+            try {
+                const streamUrl = `http://${ipInput.value}/`;
+                status.innerText = "Подключение к " + streamUrl + "...";
+                
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                audio = new Audio(streamUrl);
+                audio.crossOrigin = "anonymous";
+
+                const source = audioCtx.createMediaElementSource(audio);
+                gainNode = audioCtx.createGain();
+                gainNode.gain.value = gainRange.value;
+                
+                const dest = audioCtx.createMediaStreamDestination();
+                
+                source.connect(gainNode);
+                gainNode.connect(audioCtx.destination); // В колонки
+                gainNode.connect(dest); // В виртуальный поток для записи
+
+                mediaRecorder = new MediaRecorder(dest.stream);
+                chunks = [];
+                mediaRecorder.ondataavailable = e => chunks.push(e.data);
+                mediaRecorder.onstop = () => {
+                    const blob = new Blob(chunks, { type: 'audio/wav' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `mice_${Date.now()}.wav`;
+                    a.click();
+                };
+
+                await audio.play();
+                mediaRecorder.start();
+
+                startBtn.style.display = 'none';
+                stopBtn.style.display = 'inline-block';
+                status.innerText = "🔴 ИДЕТ ЗАПИСЬ...";
+            } catch (err) {
+                status.innerText = "Ошибка: " + err.message;
+            }
+        };
+
+        stopBtn.onclick = () => {
+            if (mediaRecorder) mediaRecorder.stop();
+            if (audio) { audio.pause(); audio.src = ""; }
+            status.innerText = "Файл скачан!";
+            startBtn.style.display = 'inline-block';
+            stopBtn.style.display = 'none';
+        };
+    </script>
+</body>
+</html>
